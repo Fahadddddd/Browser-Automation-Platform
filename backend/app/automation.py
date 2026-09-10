@@ -4,6 +4,7 @@ from datetime import datetime
 
 from playwright.async_api import async_playwright
 
+from .agent import run_agent_loop
 from .websocket_manager import manager
 
 
@@ -21,7 +22,7 @@ async def emit(job_id: str, event_type: str, message: str):
     return event
 
 
-async def run_job(job_id: str, url: str):
+async def run_job(job_id: str, url: str, goal: str):
     browser = None
 
     logs = []
@@ -73,52 +74,29 @@ async def run_job(job_id: str, url: str):
                 )
             )
 
-            title = await page.title()
+            # Hand off to the LLM-driven agent loop — it takes it from here:
+            # deciding what to click/type/extract based on `goal`, emitting
+            # its own agent.* events, and returning the same
+            # {status, result, logs, screenshot_path} shape this function
+            # already returns.
+            agent_outcome = await run_agent_loop(job_id, page, url, goal)
 
-            logs.append(
-                await emit(
-                    job_id,
-                    "data.extracted",
-                    f"Extracted page title: {title}"
-                )
-            )
+            logs.extend(agent_outcome.get("logs", []))
 
-            os.makedirs("screenshots", exist_ok=True)
-
-            screenshot_path = f"screenshots/{job_id}.png"
-
-            await page.screenshot(
-                path=screenshot_path,
-                full_page=True
-            )
-
-            logs.append(
-                await emit(
-                    job_id,
-                    "screenshot.captured",
-                    "Screenshot captured successfully"
-                )
-            )
-
-            result = {
-                "title": title,
-                "url": url
-            }
-
-            logs.append(
-                await emit(
-                    job_id,
-                    "job.completed",
-                    "Automation completed successfully"
-                )
-            )
-
-            return {
-                "status": "COMPLETED",
-                "result": result,
-                "logs": logs,
-                "screenshot_path": screenshot_path
-            }
+            if agent_outcome["status"] == "COMPLETED":
+                return {
+                    "status": "COMPLETED",
+                    "result": agent_outcome.get("result"),
+                    "logs": logs,
+                    "screenshot_path": agent_outcome.get("screenshot_path"),
+                }
+            else:
+                return {
+                    "status": "FAILED",
+                    "error": agent_outcome.get("error", "Agent did not complete the goal."),
+                    "logs": logs,
+                    "screenshot_path": agent_outcome.get("screenshot_path"),
+                }
 
     except Exception as e:
 

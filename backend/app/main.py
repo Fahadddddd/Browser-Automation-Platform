@@ -1,6 +1,6 @@
 import asyncio
 import platform
-
+import os
 
 if platform.system() == "Windows":
     asyncio.set_event_loop_policy(
@@ -43,8 +43,14 @@ app.add_middleware(
 
 app.include_router(router)
 
+os.makedirs("screenshots", exist_ok=True)
+
 app.mount(
     "/screenshots",
     StaticFiles(directory="screenshots"),
     name="screenshots"
 )
+
+
+
+

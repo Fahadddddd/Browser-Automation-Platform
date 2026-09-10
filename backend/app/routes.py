@@ -78,7 +78,8 @@ async def worker(db_factory):
 
                     result = await run_job(
                         str(job.id),
-                        job.url
+                        job.url,
+                        job.goal
                     )
 
                     
